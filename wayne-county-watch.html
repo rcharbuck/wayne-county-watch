@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayne County Watch</title>
+<style>
+:root{
+  color-scheme: dark;
+  --bg:#0b1016; --panel:#131a22; --panel-2:#18212b; --line:#243040;
+  --text:#e7edf3; --muted:#8d9aab; --link:#6bb8ff;
+  --heli:#f5b942; --emerg:#ff6161; --mil:#9fb37a; --watch:#c59bff; --ok:#3fd08a;
+  --r:12px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline}
+button{font:inherit;color:inherit}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:rgba(11,16,22,.94);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line)}
+.top-row{display:flex;align-items:center;gap:10px;padding:10px 14px;max-width:1500px;margin:0 auto}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+.dot.live{background:var(--ok);box-shadow:0 0 0 0 rgba(63,208,138,.6);animation:pulse 2.4s infinite}
+.dot.down{background:var(--emerg)}
+@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(63,208,138,0)}100%{box-shadow:0 0 0 0 rgba(63,208,138,0)}}
+h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.01em;white-space:nowrap}
+.where{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media (max-width:430px){.where{display:none}}
+.clock{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
+.jump{display:flex;gap:6px;overflow-x:auto;padding:0 14px 10px;max-width:1500px;margin:0 auto;scrollbar-width:none}
+.jump::-webkit-scrollbar{display:none}
+.jump a{flex:none;padding:5px 11px;border:1px solid var(--line);border-radius:999px;color:var(--text);font-size:13px;background:var(--panel)}
+.jump a:hover{text-decoration:none;border-color:var(--muted)}
+.jump .count{color:var(--heli);font-weight:650;margin-left:4px}
+
+/* layout */
+.grid{display:flex;flex-direction:column;gap:12px;padding:12px;max-width:1500px;margin:0 auto}
+.col{display:contents}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;scroll-margin-top:96px;min-width:0}
+#map{order:1}#air{order:2}#radio{order:3}#alerts{order:4}#calls{order:5}#links{order:6}
+@media (min-width:1000px){
+  .jump{display:none}
+  .grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(360px,1fr);align-items:start}
+  .col{display:flex;flex-direction:column;gap:12px;min-width:0}
+  .card{scroll-margin-top:64px}
+}
+.card h2{font-size:15px;margin:0;font-weight:650}
+.head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.head .sub{color:var(--muted);font-size:13px}
+.head .right{margin-left:auto;font-size:13px}
+.note{color:var(--muted);font-size:13px;margin:10px 0 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chip{padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);cursor:pointer;font-size:13px;min-height:34px}
+.chip:hover{border-color:var(--muted)}
+.chip[aria-pressed="true"]{background:#e7edf3;color:#0b1016;border-color:#e7edf3;font-weight:600}
+.chip.track{border-color:var(--heli);color:var(--heli)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:6px 11px;font-size:13px;cursor:pointer;min-height:34px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--panel-2);color:var(--text);font-weight:600}
+
+/* map */
+.map-frame{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#06090d;height:62vh;min-height:360px}
+@media (min-width:1000px){.map-frame{height:calc(100vh - 250px);min-height:480px}}
+.map-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.map-frame .behind{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:13px;padding:24px}
+
+/* aircraft list */
+.rows{display:flex;flex-direction:column;gap:6px}
+.ac{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;padding:10px 12px;border-radius:10px;
+  border:1px solid var(--line);background:var(--panel-2);cursor:pointer;border-left:3px solid var(--line)}
+.ac:hover{border-color:var(--muted)}
+.ac.heli{border-left-color:var(--heli)}.ac.mil{border-left-color:var(--mil)}
+.ac.watch{border-left-color:var(--watch)}.ac.emerg{border-left-color:var(--emerg)}
+.ac .id{font-weight:650;font-size:15px}
+.ac .meta{color:var(--muted);font-size:13px}
+.ac .dist{text-align:right;font-size:13px;white-space:nowrap}
+.ac .alt{text-align:right;color:var(--muted);font-size:13px;white-space:nowrap}
+.tag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.05em;padding:1px 6px;border-radius:4px;margin-left:6px;vertical-align:1px}
+.tag.heli{background:rgba(245,185,66,.16);color:var(--heli)}
+.tag.emerg{background:rgba(255,97,97,.18);color:var(--emerg)}
+.tag.mil{background:rgba(159,179,122,.18);color:var(--mil)}
+.tag.watch{background:rgba(197,155,255,.18);color:var(--watch)}
+.empty{color:var(--muted);font-size:14px;padding:14px;border:1px dashed var(--line);border-radius:10px;text-align:center}
+.empty.bad{color:#ffb4b4;border-color:#5a2b2b}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-size:14px;font-weight:600}
+textarea{width:100%;min-height:96px;margin-top:8px;background:#0b1016;color:var(--text);border:1px solid var(--line);
+  border-radius:8px;padding:9px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+.btn{padding:7px 13px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);cursor:pointer;font-size:13px;margin-top:8px}
+.btn:hover{border-color:var(--muted)}
+
+/* radio */
+.group{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+.group:first-of-type{margin-top:0}
+.feed{display:flex;align-items:stretch;gap:6px;margin-bottom:6px}
+.feed a{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2);color:var(--text)}
+.feed a:hover{text-decoration:none;border-color:var(--muted)}
+.feed .n{font-weight:600}
+.feed .d{color:var(--muted);font-size:12.5px}
+.feed .go{margin-left:auto;color:var(--link);font-size:13px;white-space:nowrap}
+.star{flex:none;width:42px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2);cursor:pointer;color:var(--muted);font-size:17px}
+.star[aria-pressed="true"]{color:var(--heli);border-color:rgba(245,185,66,.5)}
+
+/* alerts + calls */
+.alert{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2);border-left:3px solid var(--heli);margin-bottom:6px}
+.alert.sev{border-left-color:var(--emerg)}
+.alert .t{font-weight:650}
+.alert .m{color:var(--muted);font-size:13px}
+.call{display:grid;grid-template-columns:96px 1fr;gap:2px 10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.call:first-child{border-top:0}
+.call .when{color:var(--muted);font-size:12.5px}
+.call .where{font-size:12.5px}
+.pri{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 5px;border-radius:4px;background:#243040;color:var(--muted);margin-right:6px;vertical-align:1px}
+.pri.p1{background:rgba(255,97,97,.18);color:var(--emerg)}
+.pri.p2{background:rgba(245,185,66,.16);color:var(--heli)}
+.scroll{max-height:420px;overflow:auto}
+.linklist{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.linklist a{display:block;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2);color:var(--text)}
+.linklist a:hover{text-decoration:none;border-color:var(--muted)}
+.linklist small{display:block;color:var(--muted)}
+footer{max-width:1500px;margin:0 auto;padding:6px 16px 28px;color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-row">
+    <span class="dot" id="liveDot" title="Aircraft data status"></span>
+    <h1>Wayne County Watch</h1>
+    <span class="where" id="homeName">Dearborn, MI</span>
+    <span class="clock num" id="clock"></span>
+  </div>
+  <nav class="jump" aria-label="Sections">
+    <a href="#map">Map</a>
+    <a href="#air">In the air<span class="count" id="jumpCount"></span></a>
+    <a href="#radio">Radio</a>
+    <a href="#alerts">Alerts</a>
+    <a href="#calls">911 calls</a>
+    <a href="#links">Links</a>
+  </nav>
+</header>
+
+<main class="grid">
+  <div class="col">
+    <section class="card" id="map">
+      <div class="head">
+        <h2>Live aircraft map</h2>
+        <span class="right"><a id="mapOpen" href="#" target="_blank" rel="noopener">Open full map ↗</a></span>
+      </div>
+      <div class="chips" id="viewChips"></div>
+      <div class="map-frame">
+        <div class="behind">If this stays empty, the map site is refusing to load inside another page.<br>Switch the map source below, or use “Open full map”.</div>
+        <iframe id="mapFrame" title="Live aircraft map" allow="fullscreen" loading="eager"></iframe>
+      </div>
+      <p class="note">Map source: <span class="seg" id="srcSeg"></span></p>
+    </section>
+
+    <section class="card" id="calls">
+      <div class="head">
+        <h2>Detroit police 911 calls</h2>
+        <span class="sub" id="callsSub">City open data, published with a delay</span>
+      </div>
+      <div class="scroll" id="callsList"><div class="empty">Loading…</div></div>
+      <p class="note">Detroit only, and not live: the city posts these after the fact, with locations rounded to the nearest intersection. Good for “what was that last night?”, not for right now.</p>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card" id="air">
+      <div class="head">
+        <h2>In the air now</h2>
+        <span class="sub num" id="airSub">Connecting…</span>
+      </div>
+      <div class="chips">
+        <button class="chip" data-filter="flagged" aria-pressed="true">Helicopters and alerts</button>
+        <button class="chip" data-filter="low" aria-pressed="false">Below 3,000 ft</button>
+        <button class="chip" data-filter="all" aria-pressed="false">Everything</button>
+        <button class="chip" id="chimeBtn" aria-pressed="false" title="Play a short tone when a new helicopter, emergency or watchlist aircraft shows up">Chime: off</button>
+      </div>
+      <div class="rows" id="airList"><div class="empty">Loading aircraft…</div></div>
+      <p class="note">Tap an aircraft to follow it on the map.</p>
+      <details id="watchBox">
+        <summary>Watchlist <span class="sub" id="watchCount"></span></summary>
+        <p class="note" style="margin-top:6px">One aircraft per line: a tail number, hex code or callsign, then an optional label after a comma. These get flagged whenever they are up.</p>
+        <textarea id="watchText" spellcheck="false" placeholder="N123AB, State police helicopter&#10;A1B2C3, Medevac"></textarea>
+        <button class="btn" id="watchSave">Save watchlist</button>
+        <span class="note" id="watchMsg" style="margin-left:8px"></span>
+      </details>
+    </section>
+
+    <section class="card" id="radio">
+      <div class="head">
+        <h2>Radio feeds</h2>
+        <span class="sub">Free Broadcastify streams</span>
+      </div>
+      <div id="feedList"></div>
+      <p class="note">Feeds open in their own tab and keep playing while you watch the map; Broadcastify no longer lets its player sit inside other pages. Star the ones she uses most to pin them on top.</p>
+    </section>
+
+    <section class="card" id="alerts">
+      <div class="head">
+        <h2>Weather alerts</h2>
+        <span class="sub" id="alertsSub">National Weather Service</span>
+      </div>
+      <div id="alertList"><div class="empty">Loading…</div></div>
+    </section>
+
+    <section class="card" id="links">
+      <div class="head"><h2>More to check</h2></div>
+      <div class="linklist">
+        <a href="https://www.radioreference.com/db/browse/ctid/1308" target="_blank" rel="noopener">RadioReference: Wayne County<small>Who is on which channel, and what is encrypted</small></a>
+        <a href="https://www.broadcastify.com/listen/ctid/1308" target="_blank" rel="noopener">All Wayne County feeds<small>Broadcastify’s full list</small></a>
+        <a href="https://tfr.faa.gov/" target="_blank" rel="noopener">FAA flight restrictions<small>Temporary no-fly areas (stadiums, VIP visits)</small></a>
+        <a href="https://radar.weather.gov/station/kdtx/standard" target="_blank" rel="noopener">Detroit weather radar<small>National Weather Service</small></a>
+        <a href="https://mdotjboss.state.mi.us/MiDrive/map" target="_blank" rel="noopener">Mi Drive traffic map<small>MDOT crashes, closures and cameras</small></a>
+        <a href="https://data.detroitmi.gov/datasets/detroitmi::police-serviced-911-calls" target="_blank" rel="noopener">Detroit 911 open data<small>The full dataset behind the list here</small></a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  Aircraft map: ADS-B Exchange or adsb.lol. Aircraft list: adsb.lol, airplanes.live or <a href="https://adsb.fi/" target="_blank" rel="noopener">adsb.fi</a> open data, whichever answers. Radio: Broadcastify. Alerts: National Weather Service. Calls: City of Detroit open data. Personal, non-commercial use.
+</footer>
+
+<script>
+(() => {
+'use strict';
+
+/* ------------------------------------------------------------------
+   SETTINGS — the only part you should need to edit.
+   ------------------------------------------------------------------ */
+const CONFIG = {
+  home: { name: 'Dearborn, MI', lat: 42.3223, lon: -83.1763 },
+  radiusNm: 30,          // how far out the "In the air now" list looks
+  refreshSeconds: 15,    // how often the list refreshes
+  // When the Raspberry Pi receiver is running, fill these in and the page
+  // will use her own antenna first. (Open this file locally or serve it
+  // from the Pi itself; an https page cannot load an http address.)
+  localAircraftJson: '', // e.g. 'http://raspberrypi.local/tar1090/data/aircraft.json'
+  localMapUrl: ''        // e.g. 'http://raspberrypi.local/tar1090/'
+};
+
+const FEEDS = [
+  { g: 'Dearborn and nearby', items: [
+    { id: 43097, n: 'Dearborn Police and Fire', d: 'Closest to home' },
+    { id: 34315, n: 'Wayne County Public Safety', d: 'Dearborn, Inkster, Wayne, Westland, Garden City, Redford Twp' },
+    { id: 43093, n: 'Westland-Garden City Police and Fire' },
+    { id: 24330, n: 'Downriver Public Safety' }
+  ]},
+  { g: 'Detroit', items: [
+    { id: 13671, n: 'Detroit Police Dispatch', d: 'All DPD dispatch zones' },
+    { id: 41763, n: 'Detroit Police and Fire Dispatch', d: 'Police and fire on one feed' },
+    { id: 18629, n: 'Detroit Fire', d: 'Dispatch and fireground' },
+    { id: 29497, n: 'Detroit EMS Dispatch' }
+  ]},
+  { g: 'Rest of the county', items: [
+    { id: 15309, n: 'Grosse Pointes and Harper Woods Police and Fire' },
+    { id: 33792, n: 'Northville Police and Fire / Plymouth City Fire' },
+    { id: 43889, n: 'Plymouth-Northville Area Public Safety' },
+    { id: 45577, n: 'Romulus-Huron Twp Police and Fire' },
+    { id: 44086, n: 'Southwestern Wayne County Police/Fire', d: 'Van Buren Twp, Belleville, Sumpter Twp, Huron Twp' }
+  ]},
+  { g: 'Air, water and rail', items: [
+    { url: 'https://www.liveatc.net/search/?icao=KDTW', key: 'liveatc-kdtw', n: 'Detroit Metro Airport air traffic control', d: 'LiveATC' },
+    { id: 38382, n: 'Detroit Area Maritime', d: 'Marine channels 8, 10, 11, 12, 16, 21, 22' },
+    { id: 45841, n: 'Central Wayne County Rail' },
+    { id: 45486, n: 'Southern Wayne County Rail' }
+  ]}
+];
+
+/* ICAO type codes for helicopters, used when an aircraft does not report
+   its category. Add to this list if one slips through. */
+const HELI_TYPES = new Set(('A109 A119 A139 A169 A189 ALO2 ALO3 AS32 AS50 AS55 AS65 B06 B06T B105 B212 B214 B222 B230 ' +
+  'B407 B412 B427 B429 B430 B47G B47J B505 B525 BK17 EC20 EC25 EC30 EC35 EC45 EC55 EC75 EN28 EN48 EXPL G2CA GAZL ' +
+  'H160 H269 H47 H500 H53 H60 H64 KMAX LAMA MD52 MD60 MI8 R22 R44 R66 S58T S61 S64 S76 S92 UH1 UH1Y V22').split(' '));
+
+/* ------------------------------------------------------------------ */
+const $ = (s, r) => (r || document).querySelector(s);
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  if (props) for (const k in props) {
+    if (k === 'class') n.className = props[k];
+    else if (k === 'text') n.textContent = props[k];
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), props[k]);
+    else n.setAttribute(k, props[k]);
+  }
+  for (const kid of kids) if (kid != null) n.append(kid);
+  return n;
+}
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode: carry on without saving */ } }
+};
+async function getJson(url, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms || 9000);
+  try {
+    const res = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+const fmtInt = n => Math.round(n).toLocaleString('en-US');
+
+$('#homeName').textContent = CONFIG.home.name;
+function tick() {
+  $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+}
+tick(); setInterval(tick, 1000);
+
+/* ------------------------------ MAP ------------------------------ */
+const MAPS = [
+  { key: 'adsbx', name: 'ADS-B Exchange', base: 'https://globe.adsbexchange.com/' },
+  { key: 'lol', name: 'adsb.lol', base: 'https://adsb.lol/' }
+];
+if (CONFIG.localMapUrl) MAPS.unshift({ key: 'local', name: 'Our receiver', base: CONFIG.localMapUrl });
+const VIEWS = [
+  { key: 'all', name: 'Everything' },
+  { key: 'heli', name: 'Helicopters only' },
+  { key: 'low', name: 'Below 3,000 ft' },
+  { key: 'dtw', name: 'Metro Airport' }
+];
+const mapState = { src: store.get('wcw.mapSrc', MAPS[0].key), view: store.get('wcw.mapView', 'all'), track: null };
+if (!MAPS.some(m => m.key === mapState.src)) mapState.src = MAPS[0].key;
+if (!VIEWS.some(v => v.key === mapState.view)) mapState.view = 'all';
+
+function mapUrl(forNewTab) {
+  const m = MAPS.find(x => x.key === mapState.src) || MAPS[0];
+  const p = [];
+  if (mapState.track) {
+    p.push('icao=' + encodeURIComponent(mapState.track.hex), 'noIsolation', 'zoom=11');
+  } else if (mapState.view === 'dtw') {
+    p.push('airport=KDTW', 'zoom=12');
+  } else {
+    p.push('lat=' + CONFIG.home.lat, 'lon=' + CONFIG.home.lon, 'zoom=' + (window.innerWidth < 700 ? 9.5 : 10));
+    if (mapState.view === 'heli') p.push('filterDescription=%5EH');
+    if (mapState.view === 'low') p.push('filterAltMax=3000');
+  }
+  if (!forNewTab) p.push('hideSidebar');
+  return m.base + (m.base.includes('?') ? '&' : '?') + p.join('&');
+}
+let shownUrl = '';
+function renderMap() {
+  const chips = $('#viewChips');
+  chips.textContent = '';
+  for (const v of VIEWS) {
+    chips.append(el('button', {
+      class: 'chip', 'aria-pressed': String(!mapState.track && mapState.view === v.key), text: v.name,
+      onclick: () => { mapState.view = v.key; mapState.track = null; store.set('wcw.mapView', v.key); renderMap(); }
+    }));
+  }
+  if (mapState.track) {
+    chips.append(el('button', {
+      class: 'chip track', text: 'Following ' + mapState.track.label + '  ✕', title: 'Stop following',
+      onclick: () => { mapState.track = null; renderMap(); }
+    }));
+  }
+  const seg = $('#srcSeg');
+  seg.textContent = '';
+  for (const m of MAPS) {
+    seg.append(el('button', {
+      'aria-pressed': String(mapState.src === m.key), text: m.name,
+      onclick: () => { mapState.src = m.key; store.set('wcw.mapSrc', m.key); renderMap(); }
+    }));
+  }
+  const url = mapUrl(false);
+  if (url !== shownUrl) { $('#mapFrame').src = url; shownUrl = url; }
+  $('#mapOpen').href = mapUrl(true);
+}
+renderMap();
+
+/* --------------------------- WATCHLIST --------------------------- */
+let watch = store.get('wcw.watch', []);   // [{id:'N123AB', label:'...'}]
+function parseWatch(text) {
+  return text.split('\n').map(line => {
+    const i = line.indexOf(',');
+    const id = (i < 0 ? line : line.slice(0, i)).replace(/\s+/g, '').toUpperCase();
+    const label = i < 0 ? '' : line.slice(i + 1).trim();
+    return id ? { id, label } : null;
+  }).filter(Boolean);
+}
+function showWatch() {
+  $('#watchText').value = watch.map(w => w.label ? w.id + ', ' + w.label : w.id).join('\n');
+  $('#watchCount').textContent = watch.length ? '(' + watch.length + ')' : '';
+}
+showWatch();
+$('#watchSave').addEventListener('click', () => {
+  watch = parseWatch($('#watchText').value);
+  store.set('wcw.watch', watch);
+  showWatch();
+  $('#watchMsg').textContent = 'Saved on this device.';
+  setTimeout(() => { $('#watchMsg').textContent = ''; }, 2500);
+  renderAir();
+});
+function watchHit(a) {
+  const hex = (a.hex || '').toUpperCase(), reg = (a.r || '').toUpperCase().replace(/-/g, ''), cs = (a.flight || '').trim().toUpperCase();
+  return watch.find(w => w.id === hex || w.id.replace(/-/g, '') === reg || (cs && w.id === cs)) || null;
+}
+
+/* ---------------------------- AIRCRAFT ---------------------------- */
+const { lat: HLAT, lon: HLON } = CONFIG.home;
+const SOURCES = [];
+if (CONFIG.localAircraftJson) SOURCES.push({ name: 'our receiver', url: CONFIG.localAircraftJson });
+SOURCES.push(
+  { name: 'adsb.lol', url: `https://api.adsb.lol/v2/point/${HLAT}/${HLON}/${CONFIG.radiusNm}` },
+  { name: 'airplanes.live', url: `https://api.airplanes.live/v2/point/${HLAT}/${HLON}/${CONFIG.radiusNm}` },
+  { name: 'adsb.fi', url: `https://opendata.adsb.fi/api/v3/lat/${HLAT}/lon/${HLON}/dist/${CONFIG.radiusNm}` }
+);
+let srcIndex = 0, aircraft = [], lastGood = 0, lastSource = '', airError = false, airFilter = 'flagged';
+let seenFlagged = null;   // hexes already announced; null until the first successful load
+
+const rad = d => d * Math.PI / 180;
+function distBearing(lat, lon) {
+  const dLat = rad(lat - HLAT), dLon = rad(lon - HLON);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(HLAT)) * Math.cos(rad(lat)) * Math.sin(dLon / 2) ** 2;
+  const nm = 3440.065 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  const y = Math.sin(dLon) * Math.cos(rad(lat));
+  const x = Math.cos(rad(HLAT)) * Math.sin(rad(lat)) - Math.sin(rad(HLAT)) * Math.cos(rad(lat)) * Math.cos(dLon);
+  const brg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  return { nm, brg };
+}
+const compass = b => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(b / 45) % 8];
+
+function normalise(raw) {
+  const out = [];
+  for (const a of raw) {
+    if (!a || typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
+    const { nm, brg } = distBearing(a.lat, a.lon);
+    if (nm > CONFIG.radiusNm) continue;
+    const type = (a.t || '').toUpperCase();
+    const sq = String(a.squawk || '');
+    const ground = a.alt_baro === 'ground';
+    const alt = typeof a.alt_baro === 'number' ? a.alt_baro : (typeof a.alt_geom === 'number' ? a.alt_geom : null);
+    const tags = [];
+    if (['7500', '7600', '7700'].includes(sq)) tags.push({ k: 'emerg', label: 'SQUAWK ' + sq });
+    else if (a.emergency && a.emergency !== 'none') tags.push({ k: 'emerg', label: 'EMERGENCY' });
+    const w = watchHit(a);
+    if (w) tags.push({ k: 'watch', label: (w.label || 'WATCHLIST').toUpperCase().slice(0, 28) });
+    if (a.category === 'A7' || HELI_TYPES.has(type)) tags.push({ k: 'heli', label: 'HELICOPTER' });
+    if ((Number(a.dbFlags) || 0) & 1) tags.push({ k: 'mil', label: 'MILITARY' });
+    const flight = (a.flight || '').trim();
+    out.push({
+      hex: String(a.hex || '').replace(/^~/, ''), flight, reg: a.r || '', type, alt, ground,
+      gs: typeof a.gs === 'number' ? a.gs : null, nm, brg, tags,
+      label: flight || a.r || String(a.hex || '').toUpperCase()
+    });
+  }
+  const rank = a => a.tags.some(t => t.k === 'emerg') ? 0 : a.tags.some(t => t.k === 'watch') ? 1 : a.tags.length ? 2 : 3;
+  out.sort((a, b) => rank(a) - rank(b) || a.nm - b.nm);
+  return out;
+}
+
+async function loadAircraft() {
+  for (let tries = 0; tries < SOURCES.length; tries++) {
+    const s = SOURCES[srcIndex];
+    try {
+      const data = await getJson(s.url, 8000);
+      const list = data.ac || data.aircraft;
+      if (!Array.isArray(list)) throw new Error('unexpected reply');
+      rawAircraft = list;
+      aircraft = normalise(list);
+      lastGood = Date.now(); lastSource = s.name; airError = false;
+      announce();
+      renderAir();
+      return;
+    } catch (e) {
+      srcIndex = (srcIndex + 1) % SOURCES.length;   // try the next source
+    }
+  }
+  airError = true;
+  renderAir();
+}
+let rawAircraft = [];
+
+function flagged(a) { return a.tags.length > 0; }
+function announce() {
+  const now = new Set(aircraft.filter(a => flagged(a) && !a.ground).map(a => a.hex));
+  if (seenFlagged) {
+    let fresh = false;
+    for (const h of now) if (!seenFlagged.has(h)) fresh = true;
+    if (fresh) chime();
+  }
+  seenFlagged = now;
+}
+
+function renderAir() {
+  if (rawAircraft.length) aircraft = normalise(rawAircraft);   // re-tag after a watchlist change
+  const list = $('#airList');
+  const flaggedCount = aircraft.filter(flagged).length;
+  $('#jumpCount').textContent = flaggedCount ? String(flaggedCount) : '';
+  document.title = (flaggedCount ? '(' + flaggedCount + ') ' : '') + 'Wayne County Watch';
+  const dot = $('#liveDot');
+  dot.className = 'dot' + (airError ? ' down' : lastGood ? ' live' : '');
+
+  if (airError && !lastGood) {
+    $('#airSub').textContent = 'No data';
+    list.textContent = '';
+    list.append(el('div', { class: 'empty bad', text: 'Could not reach a live aircraft data source from this browser. The map above still works; this list will keep retrying.' }));
+    return;
+  }
+  if (!lastGood) return;
+  $('#airSub').textContent = `${aircraft.length} within ${CONFIG.radiusNm} nm · via ${lastSource}` + (airError ? ' · reconnecting' : '');
+
+  let rows = aircraft;
+  if (airFilter === 'flagged') rows = aircraft.filter(flagged);
+  else if (airFilter === 'low') rows = aircraft.filter(a => !a.ground && a.alt != null && a.alt < 3000);
+  rows = rows.slice(0, 80);
+
+  list.textContent = '';
+  if (!rows.length) {
+    const msg = airFilter === 'flagged' ? `No helicopters, emergencies or watchlist aircraft within ${CONFIG.radiusNm} nm right now.`
+      : airFilter === 'low' ? 'Nothing airborne below 3,000 ft right now.' : 'No aircraft in range right now.';
+    list.append(el('div', { class: 'empty', text: msg }));
+    return;
+  }
+  for (const a of rows) {
+    const cls = 'ac' + (a.tags[0] ? ' ' + a.tags[0].k : '');
+    const idLine = el('div', { class: 'id' }, el('span', { class: 'mono', text: a.label }));
+    for (const t of a.tags) idLine.append(el('span', { class: 'tag ' + t.k, text: t.label }));
+    const meta = [a.flight && a.reg ? a.reg : '', a.type, a.hex.toUpperCase()].filter(Boolean).join(' · ');
+    const altTxt = a.ground ? 'on ground' : a.alt != null ? fmtInt(a.alt) + ' ft' : 'alt unknown';
+    const spdTxt = a.gs != null ? ' · ' + Math.round(a.gs) + ' kt' : '';
+    list.append(el('button', {
+      class: cls, type: 'button', title: 'Follow on the map',
+      onclick: () => { mapState.track = { hex: a.hex, label: a.label }; renderMap(); if (window.innerWidth < 1000) $('#map').scrollIntoView(); }
+    },
+      idLine,
+      el('div', { class: 'dist num', text: (a.nm * 1.15078).toFixed(1) + ' mi ' + compass(a.brg) }),
+      el('div', { class: 'meta', text: meta }),
+      el('div', { class: 'alt num', text: altTxt + spdTxt })
+    ));
+  }
+}
+for (const b of document.querySelectorAll('[data-filter]')) {
+  b.addEventListener('click', () => {
+    airFilter = b.dataset.filter;
+    for (const o of document.querySelectorAll('[data-filter]')) o.setAttribute('aria-pressed', String(o === b));
+    renderAir();
+  });
+}
+
+/* chime: a short two-note tone, only after she turns it on */
+let audioCtx = null, chimeOn = false;
+function chime() {
+  if (!chimeOn || !audioCtx) return;
+  const t0 = audioCtx.currentTime;
+  [880, 1320].forEach((f, i) => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = t0 + i * 0.18;
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + 0.2);
+  });
+}
+$('#chimeBtn').addEventListener('click', () => {
+  chimeOn = !chimeOn;
+  if (chimeOn) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx.resume();
+      chime();
+    } catch (e) { chimeOn = false; }
+  }
+  $('#chimeBtn').setAttribute('aria-pressed', String(chimeOn));
+  $('#chimeBtn').textContent = 'Chime: ' + (chimeOn ? 'on' : 'off');
+});
+
+/* ----------------------------- RADIO ----------------------------- */
+let favs = store.get('wcw.favs', []);
+const feedKey = f => String(f.id || f.key);
+const feedUrl = f => f.url || 'https://www.broadcastify.com/listen/feed/' + f.id;
+function feedRow(f) {
+  const isFav = favs.includes(feedKey(f));
+  const text = el('span', null, el('span', { class: 'n', text: f.n }));
+  if (f.d) text.append(el('br'), el('span', { class: 'd', text: f.d }));
+  return el('div', { class: 'feed' },
+    el('a', { href: feedUrl(f), target: '_blank', rel: 'noopener' }, text, el('span', { class: 'go', text: 'Listen ↗' })),
+    el('button', {
+      class: 'star', type: 'button', 'aria-pressed': String(isFav), 'aria-label': (isFav ? 'Unpin ' : 'Pin ') + f.n, text: isFav ? '★' : '☆',
+      onclick: () => {
+        favs = isFav ? favs.filter(k => k !== feedKey(f)) : favs.concat(feedKey(f));
+        store.set('wcw.favs', favs); renderFeeds();
+      }
+    })
+  );
+}
+function renderFeeds() {
+  const box = $('#feedList');
+  box.textContent = '';
+  const all = FEEDS.flatMap(g => g.items);
+  const pinned = all.filter(f => favs.includes(feedKey(f)));
+  if (pinned.length) {
+    box.append(el('div', { class: 'group', text: 'Pinned' }));
+    pinned.forEach(f => box.append(feedRow(f)));
+  }
+  for (const g of FEEDS) {
+    const rest = g.items.filter(f => !favs.includes(feedKey(f)));
+    if (!rest.length) continue;
+    box.append(el('div', { class: 'group', text: g.g }));
+    rest.forEach(f => box.append(feedRow(f)));
+  }
+}
+renderFeeds();
+
+/* ----------------------------- ALERTS ----------------------------- */
+async function loadAlerts() {
+  const box = $('#alertList');
+  try {
+    const data = await getJson(`https://api.weather.gov/alerts/active?point=${HLAT},${HLON}`, 12000);
+    const items = (data.features || []).map(f => f.properties).filter(Boolean);
+    box.textContent = '';
+    if (!items.length) { box.append(el('div', { class: 'empty', text: 'No active weather alerts for ' + CONFIG.home.name + '.' })); }
+    for (const p of items) {
+      const until = p.ends || p.expires;
+      const sev = p.severity === 'Severe' || p.severity === 'Extreme';
+      box.append(el('div', { class: 'alert' + (sev ? ' sev' : '') },
+        el('div', { class: 't', text: p.event || 'Alert' }),
+        el('div', { class: 'm', text: (p.headline || '') + (until ? ' Until ' + new Date(until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '.' : '') })
+      ));
+    }
+    $('#alertsSub').textContent = 'National Weather Service · checked ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch (e) {
+    box.textContent = '';
+    box.append(el('div', { class: 'empty bad', text: 'Could not reach the National Weather Service. Will retry.' }));
+  }
+}
+
+/* ---------------------------- 911 CALLS ---------------------------- */
+const CALLS_URL = 'https://services2.arcgis.com/qvkbeam7Wirps6zC/ArcGIS/rest/services/Police_Serviced_911_Calls/FeatureServer/0/query';
+function sqlTime(d) { return d.toISOString().slice(0, 19).replace('T', ' '); }
+async function fetchCalls(daysBack) {
+  const since = new Date(Date.now() - daysBack * 864e5);
+  const q = new URLSearchParams({
+    where: `called_at >= TIMESTAMP '${sqlTime(since)}'`,
+    outFields: 'called_at,call_description,category,priority,incident_location,neighborhood_name',
+    orderByFields: 'called_at DESC', resultRecordCount: '40', returnGeometry: 'false', f: 'json'
+  });
+  const data = await getJson(CALLS_URL + '?' + q.toString(), 20000);
+  if (data.error) throw new Error(data.error.message || 'query failed');
+  return (data.features || []).map(f => f.attributes).filter(Boolean);
+}
+async function loadCalls() {
+  const box = $('#callsList');
+  try {
+    let rows = await fetchCalls(3);
+    if (!rows.length) rows = await fetchCalls(45);
+    box.textContent = '';
+    if (!rows.length) { box.append(el('div', { class: 'empty', text: 'The city feed has no recent calls right now.' })); return; }
+    const newest = new Date(rows[0].called_at);
+    $('#callsSub').textContent = 'Newest call in the feed: ' + newest.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    for (const r of rows) {
+      const when = new Date(r.called_at);
+      const pr = String(r.priority == null ? '' : r.priority).trim();
+      const what = el('div', null);
+      if (pr) what.append(el('span', { class: 'pri' + (pr === '1' ? ' p1' : pr === '2' ? ' p2' : ''), text: 'P' + pr }));
+      what.append(document.createTextNode(r.call_description || r.category || 'Call'));
+      box.append(el('div', { class: 'call' },
+        el('div', { class: 'when num', text: when.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }),
+        what,
+        el('div'),
+        el('div', { class: 'where', text: [r.incident_location, r.neighborhood_name].filter(Boolean).join(' · ') })
+      ));
+    }
+  } catch (e) {
+    box.textContent = '';
+    box.append(el('div', { class: 'empty bad', text: 'Could not load the city 911 feed. Will retry.' }));
+  }
+}
+
+/* ----------------------------- START ----------------------------- */
+loadAircraft();
+setInterval(loadAircraft, Math.max(5, CONFIG.refreshSeconds) * 1000);
+loadAlerts();  setInterval(loadAlerts, 5 * 60 * 1000);
+loadCalls();   setInterval(loadCalls, 15 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
